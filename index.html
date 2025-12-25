@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Геолокация и Хранилища</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .section {
+            margin-bottom: 30px;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        button {
+            padding: 10px 15px;
+            margin: 5px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        input[type="text"] {
+            padding: 8px;
+            width: 300px;
+            margin: 5px;
+        }
+        .data-item {
+            background-color: #f8f9fa;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 3px;
+        }
+        .coordinates {
+            font-weight: bold;
+            color: #007bff;
+        }
+    </style>
+</head>
+<body>
+    <h1>Геолокация и Хранилища</h1>
+
+    <div class="section">
+        <h2>1. Определение местоположения</h2>
+        <button id="getLocationBtn">Определить местоположение</button>
+        <div id="coordinatesDisplay"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. Работа с LocalStorage</h2>
+        <div>
+            <input type="text" id="localStorageComment" placeholder="Введите комментарий">
+            <button id="saveToLocalStorageBtn">Сохранить в LocalStorage</button>
+        </div>
+        <div>
+            <button id="showLocalStorageBtn">Показать данные из LocalStorage</button>
+            <button id="clearLocalStorageBtn">Очистить LocalStorage</button>
+        </div>
+        <div id="localStorageData"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Работа с IndexedDB</h2>
+        <div>
+            <input type="text" id="indexedDBComment" placeholder="Введите комментарий">
+            <button id="saveToIndexedDBBtn">Сохранить в IndexedDB</button>
+        </div>
+        <div>
+            <button id="showIndexedDBBtn">Показать данные из IndexedDB</button>
+            <button id="clearIndexedDBBtn">Очистить IndexedDB</button>
+        </div>
+        <div id="indexedDBData"></div>
+    </div>
+
+    <script>
+        let currentLocation = null;
+        let db = null;
+        const dbName = "GeoStorageDB";
+        const storeName = "locations";
+
+        document.getElementById('getLocationBtn').addEventListener('click', function() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    function(position) {
+                        currentLocation = {
+                            latitude: position.coords.latitude,
+                            longitude: position.coords.longitude,
+                            timestamp: new Date().toLocaleString()
+                        };
+                        document.getElementById('coordinatesDisplay').innerHTML = 
+                            `<p class="coordinates">Широта: ${currentLocation.latitude}, Долгота: ${currentLocation.longitude}</p>
+                             <p>Время: ${currentLocation.timestamp}</p>`;
+                    },
+                    function(error) {
+                        alert('Ошибка получения геолокации: ' + error.message);
+                    }
+                );
+            } else {
+                alert('Геолокация не поддерживается вашим браузером');
+            }
+        });
+
+        document.getElementById('saveToLocalStorageBtn').addEventListener('click', function() {
+            const comment = document.getElementById('localStorageComment').value;
+            if (!currentLocation) {
+                alert('Сначала определите местоположение');
+                return;
+            }
+            if (!comment) {
+                alert('Введите комментарий');
+                return;
+            }
+
+            const data = {
+                comment: comment,
+                latitude: currentLocation.latitude,
+                longitude: currentLocation.longitude,
+                timestamp: currentLocation.timestamp
+            };
+
+            let storedData = JSON.parse(localStorage.getItem('geoData') || '[]');
+            storedData.push(data);
+            localStorage.setItem('geoData', JSON.stringify(storedData));
+            
+            document.getElementById('localStorageComment').value = '';
+            alert('Данные сохранены в LocalStorage');
+        });
+
+        document.getElementById('showLocalStorageBtn').addEventListener('click', function() {
+            const storedData = JSON.parse(localStorage.getItem('geoData') || '[]');
+            const display = document.getElementById('localStorageData');
+            
+            if (storedData.length === 0) {
+                display.innerHTML = '<p>Нет данных в LocalStorage</p>';
+                return;
+            }
+
+            let html = '<h3>Данные из LocalStorage:</h3>';
+            storedData.forEach((item, index) => {
+                html += `
+                    <div class="data-item">
+                        <p><strong>Комментарий:</strong> ${item.comment}</p>
+                        <p class="coordinates">Координаты: ${item.latitude}, ${item.longitude}</p>
+                        <p><strong>Время:</strong> ${item.timestamp}</p>
+                    </div>
+                `;
+            });
+            display.innerHTML = html;
+        });
+
+        document.getElementById('clearLocalStorageBtn').addEventListener('click', function() {
+            localStorage.removeItem('geoData');
+            document.getElementById('localStorageData').innerHTML = '';
+            alert('LocalStorage очищен');
+        });
+
+        const initDB = new Promise((resolve, reject) => {
+            const request = indexedDB.open(dbName, 1);
+            
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                db = request.result;
+                resolve(db);
+            };
+            
+            request.onupgradeneeded = (event) => {
+                const database = event.target.result;
+                if (!database.objectStoreNames.contains(storeName)) {
+                    const store = database.createObjectStore(storeName, { 
+                        keyPath: 'id', 
+                        autoIncrement: true 
+                    });
+                    store.createIndex('timestamp', 'timestamp', { unique: false });
+                }
+            };
+        });
+
+        document.getElementById('saveToIndexedDBBtn').addEventListener('click', async function() {
+            const comment = document.getElementById('indexedDBComment').value;
+            if (!currentLocation) {
+                alert('Сначала определите местоположение');
+                return;
+            }
+            if (!comment) {
+                alert('Введите комментарий');
+                return;
+            }
+
+            try {
+                await initDB;
+                
+                const transaction = db.transaction([storeName], 'readwrite');
+                const store = transaction.objectStore(storeName);
+                
+                const data = {
+                    comment: comment,
+                    latitude: currentLocation.latitude,
+                    longitude: currentLocation.longitude,
+                    timestamp: new Date().toLocaleString()
+                };
+                
+                store.add(data);
+                
+                document.getElementById('indexedDBComment').value = '';
+                alert('Данные сохранены в IndexedDB');
+            } catch (error) {
+                alert('Ошибка сохранения в IndexedDB: ' + error);
+            }
+        });
+
+        document.getElementById('showIndexedDBBtn').addEventListener('click', async function() {
+            try {
+                await initDB;
+                
+                const transaction = db.transaction([storeName], 'readonly');
+                const store = transaction.objectStore(storeName);
+                const request = store.getAll();
+                
+                request.onsuccess = function() {
+                    const data = request.result;
+                    const display = document.getElementById('indexedDBData');
+                    
+                    if (data.length === 0) {
+                        display.innerHTML = '<p>Нет данных в IndexedDB</p>';
+                        return;
+                    }
+
+                    let html = '<h3>Данные из IndexedDB:</h3>';
+                    data.forEach(item => {
+                        html += `
+                            <div class="data-item">
+                                <p><strong>Комментарий:</strong> ${item.comment}</p>
+                                <p class="coordinates">Координаты: ${item.latitude}, ${item.longitude}</p>
+                                <p><strong>Время:</strong> ${item.timestamp}</p>
+                            </div>
+                        `;
+                    });
+                    display.innerHTML = html;
+                };
+                
+                request.onerror = function() {
+                    alert('Ошибка получения данных из IndexedDB');
+                };
+            } catch (error) {
+                alert('Ошибка: ' + error);
+            }
+        });
+
+        document.getElementById('clearIndexedDBBtn').addEventListener('click', async function() {
+            try {
+                await initDB;
+                
+                const transaction = db.transaction([storeName], 'readwrite');
+                const store = transaction.objectStore(storeName);
+                const request = store.clear();
+                
+                request.onsuccess = function() {
+                    document.getElementById('indexedDBData').innerHTML = '';
+                    alert('IndexedDB очищена');
+                };
+            } catch (error) {
+                alert('Ошибка очистки IndexedDB: ' + error);
+            }
+        });
+    </script>
+</body>
+</html>
